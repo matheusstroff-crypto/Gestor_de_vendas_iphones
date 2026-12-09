@@ -702,6 +702,7 @@ function parcAlertRow(p, c, tone){
 }
 
 /* ============================ VIEW: VENDAS ============================ */
+const usoProprio = v => /uso pr[oó]prio/i.test((clienteById(v.clienteId)||{}).nome||'');
 function setVendasModo(m){ localStorage.setItem('ivendas_vendasModo',m); render(); }
 function viewVendas(){
   let html = `<button class="btn primary block" onclick="novaVenda()">＋ Nova venda</button>`;
@@ -718,7 +719,8 @@ function viewVendas(){
     ord.forEach(v=>{
       const c = clienteById(v.clienteId), aberto = abertoVenda(v), lucro = lucroVenda(v);
       tv+=Number(v.valorTotal||0); tc+=custosVenda(v); tl+=lucro; ta+=aberto;
-      html += `<tr onclick="abrirVenda('${v.id}')" style="cursor:pointer"><td>${fmtDate(v.data)}</td><td class="tx">${esc(c?c.nome:'Sem cliente')}</td><td class="tx">${esc((v.modelo||'')+' '+(v.capacidade||''))}</td><td style="text-align:right">${money(v.valorTotal)}</td><td style="text-align:right">${money(custosVenda(v))}</td><td style="text-align:right;color:var(--${lucro<0?'red':'green'})">${money(lucro)}</td><td style="text-align:right">${aberto>0?money(aberto):'—'}</td></tr>`;
+      const up = usoProprio(v);
+      html += `<tr onclick="abrirVenda('${v.id}')" style="cursor:pointer${up?';background:var(--amber-soft)':''}"><td>${fmtDate(v.data)}</td><td class="tx">${esc(c?c.nome:'Sem cliente')}${up?' <span class="badge b-amber">Em estoque</span>':''}</td><td class="tx">${esc((v.modelo||'')+' '+(v.capacidade||''))}</td><td style="text-align:right">${money(v.valorTotal)}</td><td style="text-align:right">${money(custosVenda(v))}</td><td style="text-align:right;color:var(--${lucro<0?'red':'green'})">${money(lucro)}</td><td style="text-align:right">${aberto>0?money(aberto):'—'}</td></tr>`;
     });
     html += `</tbody><tfoot><tr><th colspan="3" class="tx">Total (${ord.length})</th><th style="text-align:right">${money(tv)}</th><th style="text-align:right">${money(tc)}</th><th style="text-align:right">${money(tl)}</th><th style="text-align:right">${money(ta)}</th></tr></tfoot></table></div></div>`;
     return html;
@@ -730,11 +732,12 @@ function viewVendas(){
     const badge = aberto<=0
       ? `<span class="badge b-green">Quitado</span>`
       : `<span class="badge b-amber">Falta ${money(aberto)}</span>`;
-    html += `<div class="row" onclick="abrirVenda('${v.id}')">
+    const up = usoProprio(v);
+    html += `<div class="row" onclick="abrirVenda('${v.id}')"${up?' style="background:var(--amber-soft)"':''}>
       <div class="avatar">📱</div>
       <div class="grow">
         <div class="title">iPhone ${esc(v.modelo||'')} ${esc(v.capacidade||'')}</div>
-        <div class="sub">${esc(c?c.nome:'Sem cliente')} · ${fmtDate(v.data)} · ${badge}</div>
+        <div class="sub">${esc(c?c.nome:'Sem cliente')} · ${fmtDate(v.data)} · ${up?'<span class="badge b-amber">Em estoque</span>':badge}</div>
       </div>
       <div class="amt">${money(v.valorTotal)}</div>
     </div>`;
