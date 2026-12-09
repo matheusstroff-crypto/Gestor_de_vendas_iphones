@@ -414,6 +414,14 @@ function precoVenda(custoProduto){
   return { custo, venda: Math.ceil(base/mult - 1e-9)*mult };
 }
 function pmtPrice(pv, i, n){ return i>0 ? pv*i/(1-Math.pow(1+i,-n)) : pv/n; }
+// mesma conta da Simulação: Tabela Price sobre (à vista - entrada), parcela arredondada pra cima
+function calcPrice(vista, ent, n, jurosPct){
+  const pv = Math.max(0, vista-ent);
+  if(!(n>=1)) return { pmt:0, total:vista, juros:0 };
+  const pmt = Math.ceil(pmtPrice(pv, (Number(jurosPct)||0)/100, n) - 1e-9);
+  const total = pmt*n + ent;
+  return { pmt, total, juros: total - vista };
+}
 function custosCard(onchange){
   const p = P();
   return `
@@ -558,7 +566,7 @@ function simParaVenda(){
   if(!db.clientes.length) return;
   setTimeout(()=>{
     const s = (id,val)=>{ const el=document.getElementById(id); if(el) el.value = val; };
-    s('vCliente', sim.clienteId); s('vTotal', r.total.toFixed(2)); s('vEntrada', r.ent||'');
+    s('vCliente', sim.clienteId); s('vVista', r.venda); s('vJuros', Number(sim.juros)||0); s('vTotal', r.total.toFixed(2)); s('vEntrada', r.ent||'');
     s('vNParc', r.n); s('vVenc1', r.venc1); s('vCusto', Number(sim.custo).toFixed(2));
     s('vMoto', Number(P().moto||0)); s('vAcess', Number(P().brinde||0)); s('vCaract', sim.produto);
     recalcParc(); recalcLucro();
@@ -714,15 +722,15 @@ function viewVendas(){
   const modo = localStorage.getItem('ivendas_vendasModo')||'lista';
   html += `<div class="mt" style="display:flex;gap:8px"><button class="btn ${modo==='lista'?'primary':''}" onclick="setVendasModo('lista')">☰ Lista</button><button class="btn ${modo==='tabela'?'primary':''}" onclick="setVendasModo('tabela')">▦ Tabela</button></div>`;
   if(modo==='tabela'){
-    html += `<div class="card mt"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Data</th><th class="tx">Cliente</th><th class="tx">Produto</th><th style="text-align:right">Venda</th><th style="text-align:right">Custo</th><th style="text-align:right">Lucro</th><th style="text-align:right">Falta</th></tr></thead><tbody>`;
-    let tv=0,tc=0,tl=0,ta=0;
+    html += `<div class="card mt"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Data</th><th class="tx">Cliente</th><th class="tx">Produto</th><th style="text-align:right">Venda</th><th style="text-align:right">Juros</th><th style="text-align:right">Custo</th><th style="text-align:right">Lucro</th><th style="text-align:right">Falta</th></tr></thead><tbody>`;
+    let tv=0,tc=0,tl=0,ta=0,tj=0;
     ord.forEach(v=>{
       const c = clienteById(v.clienteId), aberto = abertoVenda(v), lucro = lucroVenda(v);
-      tv+=Number(v.valorTotal||0); tc+=custosVenda(v); tl+=lucro; ta+=aberto;
+      tv+=Number(v.valorTotal||0); tj+=Number(v.juros||0); tc+=custosVenda(v); tl+=lucro; ta+=aberto;
       const up = usoProprio(v);
-      html += `<tr onclick="abrirVenda('${v.id}')" style="cursor:pointer${up?';background:var(--amber-soft)':''}"><td>${fmtDate(v.data)}</td><td class="tx">${esc(c?c.nome:'Sem cliente')}${up?' <span class="badge b-amber">Em estoque</span>':''}</td><td class="tx">${esc((v.modelo||'')+' '+(v.capacidade||''))}</td><td style="text-align:right">${money(v.valorTotal)}</td><td style="text-align:right">${money(custosVenda(v))}</td><td style="text-align:right;color:var(--${lucro<0?'red':'green'})">${money(lucro)}</td><td style="text-align:right">${aberto>0?money(aberto):'—'}</td></tr>`;
+      html += `<tr onclick="abrirVenda('${v.id}')" style="cursor:pointer${up?';background:var(--amber-soft)':''}"><td>${fmtDate(v.data)}</td><td class="tx">${esc(c?c.nome:'Sem cliente')}${up?' <span class="badge b-amber">Em estoque</span>':''}</td><td class="tx">${esc((v.modelo||'')+' '+(v.capacidade||''))}</td><td style="text-align:right">${money(v.valorTotal)}</td><td style="text-align:right">${Number(v.juros)>0?money(v.juros):'—'}</td><td style="text-align:right">${money(custosVenda(v))}</td><td style="text-align:right;color:var(--${lucro<0?'red':'green'})">${money(lucro)}</td><td style="text-align:right">${aberto>0?money(aberto):'—'}</td></tr>`;
     });
-    html += `</tbody><tfoot><tr><th colspan="3" class="tx">Total (${ord.length})</th><th style="text-align:right">${money(tv)}</th><th style="text-align:right">${money(tc)}</th><th style="text-align:right">${money(tl)}</th><th style="text-align:right">${money(ta)}</th></tr></tfoot></table></div></div>`;
+    html += `</tbody><tfoot><tr><th colspan="3" class="tx">Total (${ord.length})</th><th style="text-align:right">${money(tv)}</th><th style="text-align:right">${money(tj)}</th><th style="text-align:right">${money(tc)}</th><th style="text-align:right">${money(tl)}</th><th style="text-align:right">${money(ta)}</th></tr></tfoot></table></div></div>`;
     return html;
   }
   html += `<div class="card mt">`;
@@ -899,6 +907,11 @@ function vendaForm(v){
     <div class="section-title">Pagamento</div>
     <div class="card card-pad">
       <div class="grid2">
+        <div class="field"><label>Valor à vista (R$)</label><input id="vVista" type="number" step="0.01" value="${v.vista||''}" placeholder="Preço sem juros" inputmode="decimal" oninput="recalcParc();recalcLucro()"></div>
+        <div class="field"><label>Juros a.m. (%)</label><input id="vJuros" type="number" step="0.01" value="${v.jurosPct!=null?v.jurosPct:P().juros}" inputmode="decimal" oninput="recalcParc();recalcLucro()"></div>
+      </div>
+      <p class="sub" style="color:var(--muted);margin:-4px 0 10px">Preencha o valor à vista e o juros entra no valor total e nas parcelas, como na Simulação. Sem valor à vista, vale o total digitado (sem juros).</p>
+      <div class="grid2">
         <div class="field"><label>Valor total (R$) *</label><input id="vTotal" type="number" step="0.01" value="${v.valorTotal||''}" placeholder="0,00" inputmode="decimal" oninput="recalcParc();recalcLucro()"></div>
         <div class="field"><label>Entrada (R$)</label><input id="vEntrada" type="number" step="0.01" value="${v.entrada||''}" placeholder="0,00" inputmode="decimal" oninput="recalcParc()"></div>
       </div>
@@ -956,17 +969,25 @@ function novoClienteRapido(){
 }
 
 function recalcParc(){
-  const total = Number(document.getElementById('vTotal')?.value||0);
   const entrada = Number(document.getElementById('vEntrada')?.value||0);
   const n = parseInt(document.getElementById('vNParc')?.value||0);
   const venc1 = document.getElementById('vVenc1')?.value || addMonthsISO(todayISO(),1);
   const box = document.getElementById('parcPreview');
   if(!box) return;
+  const vista = Number(document.getElementById('vVista')?.value||0);
+  let pmtFix = null, jurosTxt = '';
+  if(vista>0){
+    const c = calcPrice(vista, entrada, n, document.getElementById('vJuros')?.value);
+    document.getElementById('vTotal').value = c.total.toFixed(2);
+    if(n>=1) pmtFix = c.pmt;
+    jurosTxt = `<p class="sub" style="margin-bottom:8px">Juros: <b>${money(c.juros)}</b> · total ${money(c.total)}</p>`;
+  }
+  const total = Number(document.getElementById('vTotal')?.value||0);
   if(!n || n<1){ box.innerHTML = `<p class="sub" style="color:var(--muted)">Sem parcelas (à vista).</p>`; return; }
   const financiar = Math.max(0, total - entrada);
-  const base = Math.floor((financiar/n)*100)/100;
-  let resto = Math.round((financiar - base*n)*100)/100;
-  let html = `<div class="card" style="box-shadow:none;border:1px solid var(--line)">`;
+  const base = pmtFix!=null ? pmtFix : Math.floor((financiar/n)*100)/100;
+  let resto = pmtFix!=null ? 0 : Math.round((financiar - base*n)*100)/100;
+  let html = jurosTxt + `<div class="card" style="box-shadow:none;border:1px solid var(--line)">`;
   for(let i=0;i<n;i++){
     let val = base + (i===n-1 ? resto : 0);
     html += `<div class="parc"><div class="n">${i+1}</div>
@@ -1043,11 +1064,14 @@ async function salvarVenda(id){
   const data = document.getElementById('vData').value || todayISO();
 
   // parcelas
+  const vista = Number(document.getElementById('vVista').value||0);
+  const jurosPct = Number(document.getElementById('vJuros').value||0);
+  const cp = vista>0 ? calcPrice(vista, entrada, n, jurosPct) : null;
   let parcelas = [];
   if(n>=1){
     const financiar = Math.max(0, total-entrada);
-    const base = Math.floor((financiar/n)*100)/100;
-    const resto = Math.round((financiar - base*n)*100)/100;
+    const base = cp ? cp.pmt : Math.floor((financiar/n)*100)/100;
+    const resto = cp ? 0 : Math.round((financiar - base*n)*100)/100;
     for(let i=0;i<n;i++){
       parcelas.push({ numero:i+1, total:n, valor:+(base+(i===n-1?resto:0)).toFixed(2),
                       vencimento:addMonthsISO(venc1,i), pago:false, dataPagamento:null });
@@ -1060,6 +1084,7 @@ async function salvarVenda(id){
     condicao:document.getElementById('vCond').value, bateria:document.getElementById('vBat').value.trim(),
     imei:document.getElementById('vImei').value.trim(), caract:document.getElementById('vCaract').value.trim(),
     valorTotal:total, entrada, parcelas,
+    vista: vista||0, jurosPct: vista>0?jurosPct:null, juros: vista>0 ? +(total-vista).toFixed(2) : 0,
     custoCompra:Number(document.getElementById('vCusto').value||0),
     custoMotoboy:Number(document.getElementById('vMoto').value||0),
     custoAcessorios:Number(document.getElementById('vAcess').value||0),
