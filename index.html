@@ -211,11 +211,8 @@
 <main id="app"></main>
 
 <nav>
-  <button id="tab-inicio" class="active" onclick="go('inicio')"><span class="ic">🏠</span>Início</button>
-  <button id="tab-vendas" onclick="go('vendas')"><span class="ic">🧾</span>Vendas</button>
-  <button id="tab-clientes" onclick="go('clientes')"><span class="ic">👥</span>Clientes</button>
-  <button id="tab-simular" onclick="go('simular')"><span class="ic">🧮</span>Simular</button>
-  <button id="tab-estoque" onclick="go('estoque')"><span class="ic">📦</span>Estoque</button>
+  <button id="tab-vendas" class="active" onclick="go('vendas')"><span class="ic">🧾</span>Vendas</button>
+  <button id="tab-calc" onclick="go('calc')"><span class="ic">🧮</span>Calculadora</button>
 </nav>
 
 <!-- Overlay + Sheet -->
@@ -307,7 +304,8 @@ const Store = {
 };
 
 let db = { config:{}, clientes:[], vendas:[] };
-let view = 'inicio';
+let view = 'vendas', calcTab = 'simular';
+function abrirClientes(){ openSheet('Clientes', viewClientes()); }
 
 async function load(){
   db.config   = (await Store.get('config'))   || { vendedor:'', telefone:'', pixChave:'03709746035', pixTipo:'CPF/CNPJ', pixNome:'', pixBanco:'', cidade:'', emailRelatorio:'Matheus@msxinv.com.br' };
@@ -374,8 +372,11 @@ function pixCopiaCola(valor){
 
 /* ============================ NAVEGAÇÃO ============================ */
 function go(v){
+  if(v==='simular'||v==='estoque'){ calcTab = v; v = 'calc'; }
+  if(v==='clientes'){ v = 'vendas'; setTimeout(abrirClientes,0); }
+  if(v==='inicio') v = 'vendas';
   view = v;
-  ['inicio','vendas','clientes','simular','estoque'].forEach(t=>{
+  ['vendas','calc'].forEach(t=>{
     document.getElementById('tab-'+t).classList.toggle('active', t===v);
   });
   render();
@@ -383,11 +384,12 @@ function go(v){
 function render(){
   const app = document.getElementById('app');
   app.classList.toggle('wide', view==='vendas' && localStorage.getItem('ivendas_vendasModo')==='tabela');
-  if(view==='inicio')   app.innerHTML = viewInicio();
-  if(view==='vendas')   app.innerHTML = viewVendas();
-  if(view==='clientes') app.innerHTML = viewClientes();
-  if(view==='simular'){ app.innerHTML = viewSimular(); calcSim(); }
-  if(view==='estoque'){ app.innerHTML = viewEstoque(); calcEst(); }
+  if(view==='vendas') app.innerHTML = viewInicio() + viewVendas();
+  if(view==='calc'){
+    app.innerHTML = `<div style="display:flex;gap:8px;margin-bottom:12px"><button class="btn ${calcTab==='simular'?'primary':''}" onclick="go('simular')">🧮 Simular</button><button class="btn ${calcTab==='estoque'?'primary':''}" onclick="go('estoque')">📦 Estoque</button></div>`
+      + (calcTab==='estoque' ? viewEstoque() : viewSimular());
+    if(calcTab==='estoque') calcEst(); else calcSim();
+  }
   window.scrollTo(0,0);
 }
 
@@ -692,7 +694,6 @@ function viewInicio(){
     html += `<div class="card"><div class="empty">Nada a vencer por enquanto ✨</div></div>`;
   }
 
-  html += `<button class="btn primary block mt" onclick="novaVenda()">＋ Nova venda</button>`;
   html += `<button class="btn block mt-s" onclick="openRelatorio()">📊 Relatório do mês</button>`;
   return html;
 }
@@ -711,16 +712,20 @@ function parcAlertRow(p, c, tone){
 
 /* ============================ VIEW: VENDAS ============================ */
 const usoProprio = v => /uso pr[oó]prio/i.test((clienteById(v.clienteId)||{}).nome||'');
+function filtrarVendas(q){
+  q = q.trim().toLowerCase();
+  document.querySelectorAll('[data-q]').forEach(el=>{ el.style.display = !q || el.dataset.q.includes(q) ? '' : 'none'; });
+}
 function setVendasModo(m){ localStorage.setItem('ivendas_vendasModo',m); render(); }
 function viewVendas(){
-  let html = `<button class="btn primary block" onclick="novaVenda()">＋ Nova venda</button>`;
+  let html = `<div class="section-title">Vendas</div><div style="display:flex;gap:8px"><button class="btn primary grow" style="flex:1" onclick="novaVenda()">＋ Nova venda</button><button class="btn" onclick="abrirClientes()">👥 Clientes</button></div>`;
   if(!db.vendas.length){
     html += `<div class="card mt"><div class="empty"><div class="big">🧾</div>Nenhuma venda ainda.<br>Toque em “Nova venda” pra começar.</div></div>`;
     return html;
   }
   const ord = [...db.vendas].sort((a,b)=> (b.data||'').localeCompare(a.data||''));
   const modo = localStorage.getItem('ivendas_vendasModo')||'lista';
-  html += `<div class="mt" style="display:flex;gap:8px"><button class="btn ${modo==='lista'?'primary':''}" onclick="setVendasModo('lista')">☰ Lista</button><button class="btn ${modo==='tabela'?'primary':''}" onclick="setVendasModo('tabela')">▦ Tabela</button></div>`;
+  html += `<div class="mt" style="display:flex;gap:8px"><button class="btn ${modo==='lista'?'primary':''}" onclick="setVendasModo('lista')">☰ Lista</button><button class="btn ${modo==='tabela'?'primary':''}" onclick="setVendasModo('tabela')">▦ Tabela</button><input type="search" placeholder="Buscar cliente ou aparelho…" oninput="filtrarVendas(this.value)" style="flex:1;min-width:0;padding:0 12px;border:1px solid var(--line);border-radius:var(--radius-sm)"></div>`;
   if(modo==='tabela'){
     html += `<div class="card mt"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Data</th><th class="tx">Cliente</th><th class="tx">Produto</th><th style="text-align:right">Venda</th><th style="text-align:right">Juros</th><th style="text-align:right">Custo</th><th style="text-align:right">Lucro</th><th style="text-align:right">Falta</th></tr></thead><tbody>`;
     let tv=0,tc=0,tl=0,ta=0,tj=0;
@@ -728,7 +733,7 @@ function viewVendas(){
       const c = clienteById(v.clienteId), aberto = abertoVenda(v), lucro = lucroVenda(v);
       tv+=Number(v.valorTotal||0); tj+=Number(v.juros||0); tc+=custosVenda(v); tl+=lucro; ta+=aberto;
       const up = usoProprio(v);
-      html += `<tr onclick="abrirVenda('${v.id}')" style="cursor:pointer${up?';background:var(--amber-soft)':''}"><td>${fmtDate(v.data)}</td><td class="tx">${esc(c?c.nome:'Sem cliente')}${up?' <span class="badge b-amber">Em estoque</span>':''}</td><td class="tx">${esc((v.modelo||'')+' '+(v.capacidade||''))}</td><td style="text-align:right">${money(v.valorTotal)}</td><td style="text-align:right">${Number(v.juros)>0?money(v.juros):'—'}</td><td style="text-align:right">${money(custosVenda(v))}</td><td style="text-align:right;color:var(--${lucro<0?'red':'green'})">${money(lucro)}</td><td style="text-align:right">${aberto>0?money(aberto):'—'}</td></tr>`;
+      html += `<tr data-q="${esc(((c?c.nome:'')+' '+(v.modelo||'')+' '+(v.capacidade||'')).toLowerCase())}" onclick="abrirVenda('${v.id}')" style="cursor:pointer${up?';background:var(--amber-soft)':''}"><td>${fmtDate(v.data)}</td><td class="tx">${esc(c?c.nome:'Sem cliente')}${up?' <span class="badge b-amber">Em estoque</span>':''}</td><td class="tx">${esc((v.modelo||'')+' '+(v.capacidade||''))}</td><td style="text-align:right">${money(v.valorTotal)}</td><td style="text-align:right">${Number(v.juros)>0?money(v.juros):'—'}</td><td style="text-align:right">${money(custosVenda(v))}</td><td style="text-align:right;color:var(--${lucro<0?'red':'green'})">${money(lucro)}</td><td style="text-align:right">${aberto>0?money(aberto):'—'}</td></tr>`;
     });
     html += `</tbody><tfoot><tr><th colspan="3" class="tx">Total (${ord.length})</th><th style="text-align:right">${money(tv)}</th><th style="text-align:right">${money(tj)}</th><th style="text-align:right">${money(tc)}</th><th style="text-align:right">${money(tl)}</th><th style="text-align:right">${money(ta)}</th></tr></tfoot></table></div></div>`;
     return html;
@@ -741,7 +746,7 @@ function viewVendas(){
       ? `<span class="badge b-green">Quitado</span>`
       : `<span class="badge b-amber">Falta ${money(aberto)}</span>`;
     const up = usoProprio(v);
-    html += `<div class="row" onclick="abrirVenda('${v.id}')"${up?' style="background:var(--amber-soft)"':''}>
+    html += `<div class="row" data-q="${esc(((c?c.nome:'')+' '+(v.modelo||'')+' '+(v.capacidade||'')).toLowerCase())}" onclick="abrirVenda('${v.id}')"${up?' style="background:var(--amber-soft)"':''}>
       <div class="avatar">📱</div>
       <div class="grow">
         <div class="title">iPhone ${esc(v.modelo||'')} ${esc(v.capacidade||'')}</div>
@@ -848,7 +853,7 @@ function salvarCliente(id){
   if(id){ Object.assign(clienteById(id), dados); }
   else { db.clientes.push({ id:uid(), ...dados }); }
   saveClientes(); closeSheet(); toast('Cliente salvo ✅');
-  if(view==='clientes') render();
+  if(view==='vendas') render();
 }
 function excluirCliente(id){
   const temVenda = db.vendas.some(v=>v.clienteId===id);
