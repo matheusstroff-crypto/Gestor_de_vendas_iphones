@@ -693,6 +693,7 @@ function parcAlertRow(p, c, tone){
 }
 
 /* ============================ VIEW: VENDAS ============================ */
+function setVendasModo(m){ localStorage.setItem('ivendas_vendasModo',m); render(); }
 function viewVendas(){
   let html = `<button class="btn primary block" onclick="novaVenda()">＋ Nova venda</button>`;
   if(!db.vendas.length){
@@ -700,6 +701,19 @@ function viewVendas(){
     return html;
   }
   const ord = [...db.vendas].sort((a,b)=> (b.data||'').localeCompare(a.data||''));
+  const modo = localStorage.getItem('ivendas_vendasModo')||'lista';
+  html += `<div class="mt" style="display:flex;gap:8px"><button class="btn ${modo==='lista'?'primary':''}" onclick="setVendasModo('lista')">☰ Lista</button><button class="btn ${modo==='tabela'?'primary':''}" onclick="setVendasModo('tabela')">▦ Tabela</button></div>`;
+  if(modo==='tabela'){
+    html += `<div class="card mt"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Data</th><th>Cliente</th><th>Produto</th><th style="text-align:right">Venda</th><th style="text-align:right">Custo</th><th style="text-align:right">Lucro</th><th style="text-align:right">Falta</th></tr></thead><tbody>`;
+    let tv=0,tc=0,tl=0,ta=0;
+    ord.forEach(v=>{
+      const c = clienteById(v.clienteId), aberto = abertoVenda(v), lucro = lucroVenda(v);
+      tv+=Number(v.valorTotal||0); tc+=custosVenda(v); tl+=lucro; ta+=aberto;
+      html += `<tr onclick="abrirVenda('${v.id}')" style="cursor:pointer"><td>${fmtDate(v.data)}</td><td>${esc(c?c.nome:'Sem cliente')}</td><td>${esc((v.modelo||'')+' '+(v.capacidade||''))}</td><td style="text-align:right">${money(v.valorTotal)}</td><td style="text-align:right">${money(custosVenda(v))}</td><td style="text-align:right;color:var(--${lucro<0?'red':'green'})">${money(lucro)}</td><td style="text-align:right">${aberto>0?money(aberto):'—'}</td></tr>`;
+    });
+    html += `</tbody><tfoot><tr><th colspan="3">Total (${ord.length})</th><th style="text-align:right">${money(tv)}</th><th style="text-align:right">${money(tc)}</th><th style="text-align:right">${money(tl)}</th><th style="text-align:right">${money(ta)}</th></tr></tfoot></table></div></div>`;
+    return html;
+  }
   html += `<div class="card mt">`;
   ord.forEach(v=>{
     const c = clienteById(v.clienteId);
