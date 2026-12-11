@@ -386,9 +386,10 @@ function render(){
   app.classList.toggle('wide', view==='vendas' && localStorage.getItem('ivendas_vendasModo')==='tabela');
   if(view==='vendas') app.innerHTML = viewInicio() + viewVendas();
   if(view==='calc'){
-    app.innerHTML = `<div style="display:flex;gap:8px;margin-bottom:12px"><button class="btn ${calcTab==='simular'?'primary':''}" onclick="go('simular')">🧮 Simular</button><button class="btn ${calcTab==='estoque'?'primary':''}" onclick="go('estoque')">📦 Estoque</button></div>`
-      + (calcTab==='estoque' ? viewEstoque() : viewSimular());
-    if(calcTab==='estoque') calcEst(); else calcSim();
+    // Estoque + Simular na mesma página, com os custos compartilhados uma vez só
+    app.innerHTML = custosCard('calcTudo') + viewEstoque() + viewSimular();
+    calcEst(); calcSim();
+    if(calcTab==='simular' && Number(sim.custo)) setTimeout(()=>document.getElementById('simTop')?.scrollIntoView(),0);
   }
   window.scrollTo(0,0);
 }
@@ -427,7 +428,7 @@ function calcPrice(vista, ent, n, jurosPct){
 function custosCard(onchange){
   const p = P();
   return `
-    <div class="section-title">Seus custos e lucro (valem para Simular e Estoque)</div>
+    <div class="section-title">Seus custos e lucro</div>
     <div class="card card-pad">
       <div class="grid2">
         <div class="field"><label>Motoboy (R$)</label><input id="pMoto" type="number" step="0.01" inputmode="decimal" value="${p.moto}" oninput="lerPreco();${onchange}()"></div>
@@ -465,13 +466,11 @@ function viewSimular(){
   const opCli = db.clientes.slice().sort((a,b)=>a.nome.localeCompare(b.nome))
     .map(c=>`<option value="${c.id}" ${sim.clienteId===c.id?'selected':''}>${esc(c.nome)}</option>`).join('');
   return `
-    <div class="section-title">Aparelho</div>
+    <div class="section-title" id="simTop">🧮 Simular aparelho</div>
     <div class="card card-pad">
       <div class="field"><label>Modelo / descrição</label><input id="sProd" value="${esc(sim.produto)}" placeholder="Ex: iPhone 17 Pro Max 256GB Azul" oninput="calcSim()"></div>
       <div class="field" style="margin-bottom:0"><label>Custo do aparelho (R$)</label><input id="sCusto" type="number" step="0.01" inputmode="decimal" value="${sim.custo}" placeholder="Valor do fornecedor" oninput="calcSim()"></div>
     </div>
-
-    ${custosCard('calcSim')}
 
     <div class="section-title">Condições</div>
     <div class="card card-pad">
@@ -576,12 +575,20 @@ function simParaVenda(){
 }
 
 /* ============================ VIEW: ESTOQUE ============================ */
-let estParc = false;
+let estParc = false, estItens = [];
+function calcTudo(){ calcEst(); calcSim(); }
+function simularItem(k){
+  const x = estItens[k]; if(!x) return;
+  document.getElementById('sProd').value = x.nome;
+  document.getElementById('sCusto').value = x.c;
+  calcSim();
+  document.getElementById('simTop').scrollIntoView({behavior:'smooth'});
+}
 function viewEstoque(){
   const p = P();
   return `
-    ${custosCard('calcEst')}
-    <div class="card card-pad mt">
+    <div class="section-title">📦 Estoque</div>
+    <div class="card card-pad">
       <label class="check"><input type="checkbox" id="eParc" ${estParc?'checked':''} onchange="estParc=this.checked;calcEst()"> Mostrar parcelamento em cada item</label>
       <div class="grid2 mt-s ${estParc?'':'hidden'}" id="eParcBox">
         <div class="field" style="margin-bottom:0"><label>Parcelas</label><input id="eN" type="number" min="1" max="36" inputmode="numeric" value="${p.parcelas}" oninput="calcEst()"></div>
@@ -597,9 +604,11 @@ function viewEstoque(){
 
     <div class="section-title" id="eTit">Conferência de lucro</div>
     <div class="card"><div class="tbl-wrap"><table class="tbl">
-      <thead><tr><th>Produto</th><th>Custo</th><th>Venda</th><th>Lucro</th></tr></thead>
+      <thead><tr><th>Produto</th><th>Custo</th><th>Venda</th><th>Lucro</th><th></th></tr></thead>
       <tbody id="eTb"></tbody>
     </table></div></div>
+
+    <p class="fab-note">Toque num item da conferência para simular o parcelamento dele abaixo.</p>
 
     <div class="section-title">Lista para o cliente</div>
     <div class="card card-pad">
@@ -620,7 +629,7 @@ function calcEst(){
   const n = Math.max(1, Math.round(num('eN')||1)), i = num('eJ')/100;
   const fmtR = v => 'R$' + v.toLocaleString('pt-BR',{minimumFractionDigits:2, maximumFractionDigits:2});
   const re = /R\$\s*(\d[\d.]*(?:,\d{1,2})?)/g;
-  let nome = '', itens = [], out = [];
+  let nome = '', itens = estItens = [], out = [];
   for(const line of inp.value.split('\n')){
     if(!/R\$/.test(line)){
       const limpo = line.replace(/\*/g,'').trim();
@@ -641,8 +650,8 @@ function calcEst(){
   document.getElementById('eOut').value = out.join('\n');
   document.getElementById('eTit').textContent = itens.length ? `Conferência de lucro (${itens.length} preços)` : 'Conferência de lucro';
   document.getElementById('eTb').innerHTML = itens.length
-    ? itens.map(x=>`<tr><td class="nm">${esc(x.nome)}</td><td>${money(x.c)}</td><td>${money(x.v)}</td><td style="color:var(--green);font-weight:600">${money(x.v-x.custo)}</td></tr>`).join('')
-    : `<tr><td colspan="4" class="nm" style="color:var(--muted);font-weight:400">Cole a lista do fornecedor acima. Os preços precisam estar no formato R$1990,00.</td></tr>`;
+    ? itens.map((x,k)=>`<tr onclick="simularItem(${k})" style="cursor:pointer" title="Simular este aparelho"><td class="nm">${esc(x.nome)}</td><td>${money(x.c)}</td><td>${money(x.v)}</td><td style="color:var(--green);font-weight:600">${money(x.v-x.custo)}</td><td>🧮</td></tr>`).join('')
+    : `<tr><td colspan="5" class="nm" style="color:var(--muted);font-weight:400">Cole a lista do fornecedor acima. Os preços precisam estar no formato R$1990,00.</td></tr>`;
 }
 
 /* ============================ VIEW: INÍCIO ============================ */
