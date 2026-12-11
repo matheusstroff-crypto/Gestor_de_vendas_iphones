@@ -346,6 +346,7 @@ async function load(){
   db.clientes = (await Store.get('clientes')) || [];
   db.vendas   = (await Store.get('vendas'))   || [];
   db.listaForn = (await Store.get('listaFornecedor')) || '';
+  db.cotacoes = (await Store.get('cotacoes')) || [];
 }
 const saveClientes = ()=> Store.set('clientes', db.clientes);
 const saveVendas   = ()=> Store.set('vendas', db.vendas);
@@ -557,7 +558,14 @@ function viewSimular(){
         <p class="fab-note">Os custos e o lucro não aparecem na mensagem.</p>
       </div>
     </details>
-    <button class="btn blue block mt" onclick="simParaVenda()">＋ Registrar como venda</button>`;
+    <div class="btn-row">
+      <button class="btn" onclick="salvarCotacao()">💾 Salvar cotação</button>
+      <button class="btn blue" onclick="simParaVenda()">＋ Registrar venda</button>
+    </div>
+    <details class="card mt" id="cotBox">
+      <summary>📁 Cotações salvas <span id="cotN" style="color:var(--muted);font-weight:400;margin-left:6px;margin-right:auto">(${db.cotacoes.length})</span></summary>
+      <div id="cotList">${listaCotacoes()}</div>
+    </details>`;
 }
 function calcSim(){
   if(!document.getElementById('sCusto')) return null;
@@ -597,6 +605,45 @@ function calcSim(){
   t += `\nCaso queira quitar antecipadamente, os juros das parcelas restantes são descontados.\n\nProposta válida por ${val} dia${val>1?'s':''}. Qualquer dúvida, estou à disposição!\n\n${cfg.vendedor?'Abraço,\n'+cfg.vendedor:'Abraço!'}`;
   document.getElementById('sMsg').value = temCusto ? t : '';
   return { custo, venda, ent, n, pmt, total, venc1 };
+}
+/* ---- Cotações salvas ---- */
+const saveCotacoes = ()=> Store.set('cotacoes', db.cotacoes);
+function listaCotacoes(){
+  if(!db.cotacoes.length) return `<div class="empty" style="padding:16px">Nenhuma cotação salva.</div>`;
+  return db.cotacoes.map(q=>{
+    const c = clienteById(q.clienteId);
+    return `<div class="row" style="padding:9px 14px;cursor:pointer" onclick="abrirCotacao('${q.id}')" title="Abrir cotação">
+      <div class="grow"><div class="title" style="font-size:.92rem">${esc(q.produto||'iPhone')}</div>
+        <div class="sub">${esc(c?c.nome:'Sem cliente')} · ${fmtDate(q.data)} · ${q.n}x ${money(q.pmt)}</div></div>
+      <div class="amt" style="font-size:.92rem">${money(q.vista)}</div>
+      <button class="btn sm danger" style="box-shadow:none;padding:6px 8px" onclick="event.stopPropagation();excluirCotacao('${q.id}')" title="Excluir">🗑</button>
+    </div>`;
+  }).join('');
+}
+function atualizarCotacoes(){
+  const l = document.getElementById('cotList'); if(l) l.innerHTML = listaCotacoes();
+  const n = document.getElementById('cotN'); if(n) n.textContent = `(${db.cotacoes.length})`;
+}
+function salvarCotacao(){
+  const r = calcSim(); if(!r || !Number(sim.custo)){ toast('Informe o custo do aparelho'); return; }
+  const { produto, custo, entrada, n, juros, venc, forma, validade, clienteId, arredParc, crono } = sim;
+  db.cotacoes.unshift({ id:uid(), data:todayISO(), produto, custo, entrada, n, juros, venc, forma, validade, clienteId, arredParc, crono,
+    vista:r.venda, pmt:r.pmt, total:r.total });
+  saveCotacoes(); atualizarCotacoes();
+  document.getElementById('cotBox').open = true;
+  toast('Cotação salva ✅');
+}
+function abrirCotacao(id){
+  const q = db.cotacoes.find(x=>x.id===id); if(!q) return;
+  const { produto, custo, entrada, n, juros, venc, forma, validade, clienteId, arredParc, crono } = q;
+  Object.assign(sim, { produto, custo, entrada, n, juros, venc, forma, validade, clienteId, arredParc, crono });
+  calcTab = 'simular'; render();
+  toast('Cotação aberta');
+}
+function excluirCotacao(id){
+  if(!confirm('Excluir esta cotação?')) return;
+  db.cotacoes = db.cotacoes.filter(x=>x.id!==id);
+  saveCotacoes(); atualizarCotacoes();
 }
 function enviarSimWhats(){
   const c = clienteById(sim.clienteId);
@@ -1516,7 +1563,7 @@ async function trocarSenha(){
 async function exportar(){
   const recibos = {};
   for(const v of db.vendas){ const r = await Store.get('recibo_'+v.id); if(r) recibos[v.id]=r; }
-  const data = { config:db.config, clientes:db.clientes, vendas:db.vendas, recibos, _exportado:new Date().toISOString() };
+  const data = { config:db.config, clientes:db.clientes, vendas:db.vendas, cotacoes:db.cotacoes, recibos, _exportado:new Date().toISOString() };
   const blob = new Blob([JSON.stringify(data)], {type:'application/json'});
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -1532,6 +1579,7 @@ function importar(inp){
       const d = JSON.parse(e.target.result);
       if(!confirm('Isso vai substituir seus dados atuais pelos do backup. Continuar?')) return;
       db.config = d.config||db.config; db.clientes = d.clientes||[]; db.vendas = d.vendas||[];
+      if(d.cotacoes){ db.cotacoes = d.cotacoes; await saveCotacoes(); }
       await saveConfig(); await saveClientes(); await saveVendas();
       if(d.recibos){ for(const k in d.recibos){ await Store.set('recibo_'+k, d.recibos[k]); } }
       closeSheet(); go('inicio'); toast('Backup importado ✅');
