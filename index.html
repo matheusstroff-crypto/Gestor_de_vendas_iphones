@@ -189,11 +189,15 @@
   .calc .card + .card{margin-top:10px;}
   .calc .field{margin-bottom:9px;}
   .calc .field label{font-size:.76rem; margin-bottom:4px;}
-  .calc .field input,.calc .field select{padding:9px 10px; border-radius:9px;}
+  .calc .field input,.calc .field select{padding:6px 9px; border-radius:8px; font-size:.92rem; height:34px;}
+  .calc .field{margin-bottom:7px;}
+  .calc .check{font-size:.85rem; padding:2px;} .calc .check input{width:17px; height:17px;}
   .calc .grid2,.calc .grid3{gap:8px;}
-  .calc .stats{grid-template-columns:repeat(3,1fr); gap:8px;}
-  .calc .stat{padding:10px 12px; border-radius:12px;}
-  .calc .stat .val{font-size:1.15rem;} .calc .stat .val.sm{font-size:1rem;}
+  .calc .stats{grid-template-columns:repeat(3,1fr); gap:1px; background:var(--line); border-radius:12px; overflow:hidden; box-shadow:var(--shadow);}
+  .calc .stat{padding:7px 10px; border-radius:0; box-shadow:none;}
+  .calc .stat .lbl{font-size:.68rem; line-height:1.2;}
+  .calc .stat .val,.calc .stat .val.sm{font-size:.98rem; margin-top:1px; line-height:1.25;}
+  .calc .stat .hint{font-size:.66rem; margin-top:0; line-height:1.2;}
   .calc .msg-area{min-height:150px; font-size:.86rem;}
   .calc .btn{padding:10px 14px; font-size:.92rem;}
   .calc .tbl th,.calc .tbl td{padding:7px 10px;}
@@ -205,8 +209,8 @@
   .calc-cols > *{min-width:0;}
   @media(max-width:600px){
     .calc .resumo{display:none;}
-    .calc .stat .val,.calc .stat .val.sm{font-size:.95rem;}
-    .calc .stat{padding:9px 10px;}
+    .calc .stat .val,.calc .stat .val.sm{font-size:.9rem;}
+    .calc .stat{padding:6px 8px;}
   }
   @media(min-width:900px){
     .calc-cols{grid-template-columns:minmax(0,1fr) minmax(0,1fr); align-items:start;}
