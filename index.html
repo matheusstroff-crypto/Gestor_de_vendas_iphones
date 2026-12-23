@@ -383,8 +383,12 @@ function initials(nome){ return (nome||'?').trim().split(/\s+/).slice(0,2).map(w
 // nome do cliente por id
 const clienteById = id => db.clientes.find(c=>c.id===id);
 // valor total de parcelas em aberto de uma venda
-function abertoVenda(v){ return v.parcelas.filter(p=>!p.pago).reduce((s,p)=>s+Number(p.valor),0); }
-function recebidoVenda(v){ return Number(v.entrada||0) + v.parcelas.filter(p=>p.pago).reduce((s,p)=>s+Number(p.valor),0); }
+// saldo = valor da parcela menos o abatimento (p.abat = {valor, obs})
+const abatido = p => Number(p.abat?.valor||0);
+const saldoParc = p => Math.max(0, Math.round((Number(p.valor)-abatido(p))*100)/100);
+function abertoVenda(v){ return v.parcelas.filter(p=>!p.pago).reduce((s,p)=>s+saldoParc(p),0); }
+// abatimento conta como recebido (troca, desconto), pra recebido + em aberto fechar com o total
+function recebidoVenda(v){ return Number(v.entrada||0) + v.parcelas.reduce((s,p)=>s+abatido(p)+(p.pago?saldoParc(p):0),0); }
 function custosVenda(v){ return Number(v.custoCompra||0)+Number(v.custoMotoboy||0)+Number(v.custoAcessorios||0)+Number(v.custoOutros||0); }
 function lucroVenda(v){ return Number(v.valorTotal||0) - custosVenda(v); }
 
@@ -743,7 +747,7 @@ function calcEst(){
 /* ============================ VIEW: INÍCIO ============================ */
 function viewInicio(){
   const todasParc = db.vendas.flatMap(v=>v.parcelas.map(p=>({...p, venda:v})));
-  const aReceber = todasParc.filter(p=>!p.pago).reduce((s,p)=>s+Number(p.valor),0);
+  const aReceber = todasParc.filter(p=>!p.pago).reduce((s,p)=>s+saldoParc(p),0);
   const totalVendido = db.vendas.reduce((s,v)=>s+Number(v.valorTotal||0),0);
   const recebido = db.vendas.reduce((s,v)=>s+recebidoVenda(v),0);
   const lucroTotal = db.vendas.reduce((s,v)=>s+lucroVenda(v),0);
@@ -801,7 +805,7 @@ function parcAlertRow(p, c, tone){
       <div class="title">${esc(c?c.nome:'Sem cliente')}</div>
       <div class="sub">Parc. ${p.numero}/${p.total} · ${fmtDate(p.vencimento)} · <span class="badge b-${tone}">${quando}</span></div>
     </div>
-    <div class="amt">${money(p.valor)}</div>
+    <div class="amt">${money(saldoParc(p))}</div>
   </div>`;
 }
 
@@ -1196,7 +1200,7 @@ async function salvarVenda(id){
     const v = db.vendas.find(x=>x.id===id);
     // mantém status de pagamento das parcelas se o nº bater
     if(v.parcelas.length===parcelas.length){
-      parcelas.forEach((p,i)=>{ p.pago=v.parcelas[i].pago; p.dataPagamento=v.parcelas[i].dataPagamento; });
+      parcelas.forEach((p,i)=>{ p.pago=v.parcelas[i].pago; p.dataPagamento=v.parcelas[i].dataPagamento; if(v.parcelas[i].abat) p.abat=v.parcelas[i].abat; });
     }
     Object.assign(v, dados);
   } else {
@@ -1233,13 +1237,15 @@ async function abrirVenda(id){
       parcHtml += `<div class="parc ${p.pago?'pago':''}">
         <div class="n">${p.pago?'✓':p.numero}</div>
         <div class="grow">
-          <div class="title" style="font-size:.95rem">${money(p.valor)} ${badge}</div>
+          <div class="title" style="font-size:.95rem">${money(saldoParc(p))} ${badge}</div>
           <div class="sub">${p.pago?('Pago em '+fmtDate(p.dataPagamento)):('Vence '+fmtDate(p.vencimento))}</div>
+          ${p.abat?`<div class="sub">Abatido ${money(p.abat.valor)} de ${money(p.valor)}${p.abat.obs?' · '+esc(p.abat.obs):''}</div>`:''}
         </div>
         <div style="display:flex;gap:6px">
           ${p.pago
             ? `<button class="btn sm" onclick="estornarParcela('${v.id}',${p.numero})">↩︎</button>`
-            : `<button class="btn sm" onclick="cobrarWhats('${v.id}',${p.numero})" title="Cobrar no WhatsApp">💬</button>
+            : `<button class="btn sm" onclick="abaterParcela('${v.id}',${p.numero})" title="Lançar abatimento">Abater</button>
+               <button class="btn sm" onclick="cobrarWhats('${v.id}',${p.numero})" title="Cobrar no WhatsApp">💬</button>
                <button class="btn sm green" onclick="baixarParcela('${v.id}',${p.numero})">Baixar</button>`}
         </div>
       </div>`;
@@ -1308,6 +1314,22 @@ function estornarParcela(vid, num){
   p.pago = false; p.dataPagamento = null;
   saveVendas(); toast('Baixa estornada'); abrirVenda(vid);
 }
+function abaterParcela(vid, num){
+  const v = db.vendas.find(x=>x.id===vid);
+  const p = v.parcelas.find(x=>x.numero===num);
+  const txt = prompt(`Parcela ${num} (${money(p.valor)}) — valor do abatimento (0 remove):`, p.abat ? String(p.abat.valor).replace('.',',') : '');
+  if(txt===null) return;
+  const t = txt.replace(/[^\d.,]/g,'');
+  const valor = Math.round(Number(t.includes(',') ? t.replace(/\./g,'').replace(',','.') : t)*100)/100;
+  if(!t || !(valor>=0) || valor>Number(p.valor)){ toast('Valor inválido'); return; }
+  if(valor===0){ delete p.abat; }
+  else {
+    const obs = prompt('Comentário (ex.: celular dado na troca):', p.abat?.obs||'');
+    if(obs===null) return;
+    p.abat = { valor, obs:obs.trim(), data:todayISO() };
+  }
+  saveVendas(); toast(valor?'Abatimento lançado ✅':'Abatimento removido'); abrirVenda(vid);
+}
 async function excluirVenda(id){
   if(!confirm('Excluir esta venda? Não dá pra desfazer.')) return;
   db.vendas = db.vendas.filter(v=>v.id!==id);
@@ -1330,7 +1352,7 @@ function cobrarWhats(vid, num){
   const dias = daysDiff(p.vencimento);
   const situacao = dias<0 ? `venceu em ${fmtDate(p.vencimento)}` : dias===0 ? `vence hoje (${fmtDate(p.vencimento)})` : `vence em ${fmtDate(p.vencimento)}`;
 
-  const copia = pixCopiaCola(p.valor);
+  const copia = pixCopiaCola(saldoParc(p));
   let pixBlock = cfg.pixChave
     ? `\n💳 *Pagamento via PIX:*\n🔑 ${cfg.pixTipo}: ${cfg.pixChave}${cfg.pixNome?`\n👤 ${cfg.pixNome}`:''}${cfg.pixBanco?`\n🏦 ${cfg.pixBanco}`:''}\n${copia?`\n📋 *PIX Copia e Cola* (é só colar no app do banco):\n${copia}\n`:''}`
     : '';
@@ -1341,7 +1363,7 @@ function cobrarWhats(vid, num){
 Passando pra lembrar da parcela do seu iPhone ${v.modelo||''}.
 
 📅 Parcela ${p.numero}/${p.total} — ${situacao}
-💰 Valor: ${money(p.valor)}
+💰 Valor: ${money(saldoParc(p))}${p.abat?` (abatido ${money(p.abat.valor)}${p.abat.obs?' — '+p.abat.obs:''})`:''}
 ${pixBlock}
 Assim que fizer o PIX, me manda o comprovante 🙏
 Qualquer coisa é só chamar!${cfg.vendedor?`\n\n${cfg.vendedor}`:''}`;
@@ -1357,7 +1379,7 @@ function verRecibo(vid){
   let ap = `iPhone ${v.modelo||''} ${v.capacidade||''} ${v.cor||''}`.replace(/\s+/g,' ').trim();
 
   let parcRows = v.parcelas.map(p=>
-    `<div class="r-line"><span>Parcela ${p.numero}/${p.total} · ${fmtDate(p.vencimento)}</span><span>${money(p.valor)} ${p.pago?'✓':''}</span></div>`
+    `<div class="r-line"><span>Parcela ${p.numero}/${p.total} · ${fmtDate(p.vencimento)}</span><span>${money(saldoParc(p))} ${p.pago?'✓':''}</span></div>${p.abat?`<div class="r-line"><span>↳ Abatido${p.abat.obs?' · '+esc(p.abat.obs):''}</span><span>${money(p.abat.valor)}</span></div>`:''}`
   ).join('');
 
   const body = `
@@ -1397,7 +1419,7 @@ function enviarReciboWhats(vid){
   const cfg = db.config;
   if(!c || !c.telefone){ toast('Cliente sem WhatsApp'); return; }
   let ap = `iPhone ${v.modelo||''} ${v.capacidade||''} ${v.cor||''}`.replace(/\s+/g,' ').trim();
-  let parc = v.parcelas.map(p=>`• ${p.numero}/${p.total} — ${fmtDate(p.vencimento)}: ${money(p.valor)}`).join('\n');
+  let parc = v.parcelas.map(p=>`• ${p.numero}/${p.total} — ${fmtDate(p.vencimento)}: ${money(saldoParc(p))}${p.abat?` (abatido ${money(p.abat.valor)}${p.abat.obs?' — '+p.abat.obs:''})`:''}`).join('\n');
 
   const msg =
 `🧾 *RECIBO DE VENDA*${cfg.vendedor?`\n${cfg.vendedor}`:''}
@@ -1428,8 +1450,8 @@ function relatorioMes(ym){
   const entradas = vendas.reduce((s,v)=>s+Number(v.entrada||0),0);
   let parcPagas=0, aVencer=0, vencidas=0;
   db.vendas.forEach(v=>v.parcelas.forEach(p=>{
-    if(p.pago && (p.dataPagamento||'').startsWith(ym)) parcPagas+=Number(p.valor);
-    if(!p.pago && (p.vencimento||'').startsWith(ym)){ if(daysDiff(p.vencimento)<0) vencidas+=Number(p.valor); else aVencer+=Number(p.valor); }
+    if(p.pago && (p.dataPagamento||'').startsWith(ym)) parcPagas+=saldoParc(p);
+    if(!p.pago && (p.vencimento||'').startsWith(ym)){ if(daysDiff(p.vencimento)<0) vencidas+=saldoParc(p); else aVencer+=saldoParc(p); }
   }));
   return { vendas, totalVendido, custos, lucro, recebido:entradas+parcPagas, aVencer, vencidas };
 }
