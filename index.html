@@ -183,6 +183,16 @@
   details.card summary::-webkit-details-marker{display:none;}
   .grid2 > *, .grid3 > *{min-width:0;}
 
+  /* Início: cards e próximos vencimentos lado a lado */
+  .home{display:grid; grid-template-columns:minmax(0,1fr); gap:0 14px; align-items:start;}
+  .home .section-title{margin-top:14px;}
+  @media(min-width:900px){
+    .home{grid-template-columns:minmax(0,1fr) minmax(0,1fr);}
+    .home .section-title:first-child{margin-top:0;}
+    .home .row{padding:8px 14px;}
+    .home .stat{padding:11px 14px;}
+  }
+
   /* Calculadora compacta (Estoque + Simular) */
   .calc .section-title{margin:14px 4px 6px;}
   .calc .card-pad{padding:12px;}
@@ -347,9 +357,11 @@ async function load(){
   db.vendas   = (await Store.get('vendas'))   || [];
   db.listaForn = (await Store.get('listaFornecedor')) || '';
   db.cotacoes = (await Store.get('cotacoes')) || [];
+  db.estoque  = (await Store.get('estoqueFisico')) || [];
 }
 const saveClientes = ()=> Store.set('clientes', db.clientes);
 const saveVendas   = ()=> Store.set('vendas', db.vendas);
+const saveEstoque  = ()=> Store.set('estoqueFisico', db.estoque);
 const saveConfig   = ()=> Store.set('config', db.config);
 
 /* ============================ HELPERS ============================ */
@@ -423,7 +435,7 @@ function go(v){
 function render(){
   const app = document.getElementById('app');
   app.classList.toggle('wide', view==='calc' || (view==='vendas' && localStorage.getItem('ivendas_vendasModo')==='tabela'));
-  if(view==='vendas') app.innerHTML = viewInicio() + viewVendas();
+  if(view==='vendas') app.innerHTML = viewInicio() + viewEstoqueFisico() + viewVendas();
   if(view==='calc'){
     // Estoque + Simular na mesma página, com os custos compartilhados uma vez só
     app.innerHTML = `<div class="calc">${custosCard('calcTudo')}<div class="calc-cols"><div>${viewEstoque()}</div><div class="calc-sim">${viewSimular()}</div></div></div>`;
@@ -756,7 +768,7 @@ function viewInicio(){
   const proximas = todasParc.filter(p=>!p.pago && daysDiff(p.vencimento)>=0)
                             .sort((a,b)=>a.vencimento.localeCompare(b.vencimento)).slice(0,6);
 
-  let html = `
+  let html = `<div class="home"><div>
     <div class="stats">
       <div class="stat big">
         <div class="lbl">A receber (parcelas em aberto)</div>
@@ -767,6 +779,8 @@ function viewInicio(){
       <div class="stat"><div class="lbl">Já recebido</div><div class="val">${money(recebido)}</div></div>
       <div class="stat"><div class="lbl">Custos</div><div class="val">${money(custosTotal)}</div></div>
     </div>`;
+
+  html += `<button class="btn block mt-s" onclick="openRelatorio()">📊 Relatório do mês</button></div><div>`;
 
   // Vencidas
   if(vencidas.length){
@@ -793,8 +807,7 @@ function viewInicio(){
     html += `<div class="card"><div class="empty">Nada a vencer por enquanto ✨</div></div>`;
   }
 
-  html += `<button class="btn block mt-s" onclick="openRelatorio()">📊 Relatório do mês</button>`;
-  return html;
+  return html + `</div></div>`;
 }
 function parcAlertRow(p, c, tone){
   const d = daysDiff(p.vencimento);
@@ -807,6 +820,75 @@ function parcAlertRow(p, c, tone){
     </div>
     <div class="amt">${money(saldoParc(p))}</div>
   </div>`;
+}
+
+/* ============================ ESTOQUE FÍSICO ============================ */
+let _deEstoque = null; // aparelho do estoque que está sendo vendido
+const nomeAparelho = a => `iPhone ${a.modelo||''} ${a.capacidade||''} ${a.cor||''}`.replace(/\s+/g,' ').trim();
+function viewEstoqueFisico(){
+  const itens = db.estoque;
+  const total = itens.reduce((s,a)=>s+Number(a.custo||0),0);
+  let html = `<div class="section-title">📦 Estoque físico${itens.length?` (${itens.length} · ${money(total)} em custo)`:''}</div>
+    <button class="btn block" onclick="abrirAparelho()">＋ Cadastrar telefone</button>`;
+  if(!itens.length) return html;
+  html += `<div class="card mt-s">`;
+  itens.forEach(a=>{
+    const info = [a.condicao, a.bateria&&'bateria '+a.bateria, a.imei&&'IMEI '+a.imei, a.obs].filter(Boolean).join(' · ');
+    html += `<div class="row" onclick="abrirAparelho('${a.id}')" style="cursor:pointer">
+      <div class="avatar">📱</div>
+      <div class="grow"><div class="title">${esc(nomeAparelho(a))}</div><div class="sub">${esc(info)}</div></div>
+      <div class="amt">${a.custo?money(a.custo):''}</div>
+      <button class="btn sm green" onclick="event.stopPropagation();venderAparelho('${a.id}')">Vender</button>
+    </div>`;
+  });
+  return html + `</div>`;
+}
+function abrirAparelho(id){
+  const a = db.estoque.find(x=>x.id===id) || {};
+  const campo = (i,label,val,extra='') => `<div class="field"><label>${label}</label><input id="${i}" value="${esc(val??'')}" ${extra}></div>`;
+  const opcoes = (lista,sel) => lista.map(x=>`<option ${sel===x?'selected':''}>${x}</option>`).join('');
+  openSheet(id?'Aparelho em estoque':'Cadastrar telefone', `
+    <div class="card card-pad">
+      <div class="grid2">
+        ${campo('aModelo','Modelo *',a.modelo,'placeholder="Ex: 15 Pro Max"')}
+        <div class="field"><label>Capacidade</label><select id="aCap">${opcoes(['','64GB','128GB','256GB','512GB','1TB'],a.capacidade)}</select></div>
+      </div>
+      <div class="grid2">
+        ${campo('aCor','Cor',a.cor)}
+        <div class="field"><label>Condição</label><select id="aCond">${opcoes(['Novo (lacrado)','Vitrine / Open box','Seminovo','Usado'],a.condicao)}</select></div>
+      </div>
+      <div class="grid2">
+        ${campo('aBat','Saúde da bateria',a.bateria,'placeholder="Ex: 90%"')}
+        ${campo('aImei','IMEI',a.imei,'inputmode="numeric"')}
+      </div>
+      ${campo('aCusto','Custo (R$)',a.custo||'','type="number" step="0.01" inputmode="decimal"')}
+      ${campo('aObs','Observações',a.obs,'placeholder="Ex: recebido na troca"')}
+    </div>
+    <button class="btn blue block mt" onclick="salvarAparelho('${a.id||''}')">Salvar</button>
+    ${a.id?`<button class="btn danger block mt-s" onclick="excluirAparelho('${a.id}')">Excluir do estoque</button>`:''}`);
+}
+function salvarAparelho(id){
+  const val = i => document.getElementById(i).value.trim();
+  if(!val('aModelo')){ toast('Informe o modelo'); return; }
+  const dados = { modelo:val('aModelo'), capacidade:val('aCap'), cor:val('aCor'), condicao:val('aCond'),
+    bateria:val('aBat'), imei:val('aImei'), custo:Number(val('aCusto')||0), obs:val('aObs') };
+  if(id) Object.assign(db.estoque.find(x=>x.id===id), dados);
+  else db.estoque.push({ id:uid(), data:todayISO(), ...dados });
+  saveEstoque(); closeSheet(); render(); toast('Estoque salvo ✅');
+}
+function excluirAparelho(id){
+  if(!confirm('Excluir este aparelho do estoque?')) return;
+  db.estoque = db.estoque.filter(x=>x.id!==id);
+  saveEstoque(); closeSheet(); render(); toast('Removido do estoque');
+}
+// abre a venda já preenchida; o aparelho sai do estoque quando a venda é salva
+function venderAparelho(id){
+  const a = db.estoque.find(x=>x.id===id);
+  novaVenda();
+  if(!a || !db.clientes.length) return;
+  _deEstoque = id;
+  const campos = { vModelo:a.modelo, vCap:a.capacidade, vCor:a.cor, vCond:a.condicao, vBat:a.bateria, vImei:a.imei, vCaract:a.obs, vCusto:a.custo||'' };
+  for(const k in campos){ const el = document.getElementById(k); if(el) el.value = campos[k]||''; }
 }
 
 /* ============================ VIEW: VENDAS ============================ */
@@ -1053,6 +1135,7 @@ function vendaForm(v){
 
 let _fornecedorImg = null; // base64 temporário durante edição
 function novaVenda(){
+  _deEstoque = null;
   if(!db.clientes.length){
     openSheet('Novo cliente', `<div class="card card-pad"><p style="color:var(--muted)">Cadastre um cliente primeiro pra vincular à venda.</p></div>` + clienteForm());
     return;
@@ -1211,6 +1294,7 @@ async function salvarVenda(id){
   if(_fornecedorImg){ await Store.set('recibo_'+vid, _fornecedorImg); }
   else { await Store.del('recibo_'+vid); }
 
+  if(!id && _deEstoque){ db.estoque = db.estoque.filter(x=>x.id!==_deEstoque); _deEstoque = null; await saveEstoque(); }
   await saveVendas(); closeSheet(); toast('Venda registrada ✅');
   go('vendas');
   setTimeout(()=>abrirVenda(vid), 120);
@@ -1585,7 +1669,7 @@ async function trocarSenha(){
 async function exportar(){
   const recibos = {};
   for(const v of db.vendas){ const r = await Store.get('recibo_'+v.id); if(r) recibos[v.id]=r; }
-  const data = { config:db.config, clientes:db.clientes, vendas:db.vendas, cotacoes:db.cotacoes, recibos, _exportado:new Date().toISOString() };
+  const data = { config:db.config, clientes:db.clientes, vendas:db.vendas, cotacoes:db.cotacoes, estoque:db.estoque, recibos, _exportado:new Date().toISOString() };
   const blob = new Blob([JSON.stringify(data)], {type:'application/json'});
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -1602,6 +1686,7 @@ function importar(inp){
       if(!confirm('Isso vai substituir seus dados atuais pelos do backup. Continuar?')) return;
       db.config = d.config||db.config; db.clientes = d.clientes||[]; db.vendas = d.vendas||[];
       if(d.cotacoes){ db.cotacoes = d.cotacoes; await saveCotacoes(); }
+      if(d.estoque){ db.estoque = d.estoque; await saveEstoque(); }
       await saveConfig(); await saveClientes(); await saveVendas();
       if(d.recibos){ for(const k in d.recibos){ await Store.set('recibo_'+k, d.recibos[k]); } }
       closeSheet(); go('inicio'); toast('Backup importado ✅');
