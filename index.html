@@ -353,7 +353,7 @@ function abrirClientes(){ openSheet('Clientes', viewClientes()); }
 
 async function load(){
   db.config   = (await Store.get('config'))   || { vendedor:'', telefone:'', pixChave:'03709746035', pixTipo:'CPF/CNPJ', pixNome:'', pixBanco:'', cidade:'', emailRelatorio:'Matheus@msxinv.com.br' };
-  db.clientes = (await Store.get('clientes')) || [];
+  db.clientes = fmtClientes(await Store.get('clientes'));
   db.vendas   = (await Store.get('vendas'))   || [];
   db.listaForn = (await Store.get('listaFornecedor')) || '';
   db.cotacoes = (await Store.get('cotacoes')) || [];
@@ -390,6 +390,11 @@ function toast(msg){
   const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show');
   clearTimeout(t._t); t._t = setTimeout(()=>t.classList.remove('show'), 2200);
 }
+// "JOÃO DA  SILVA" -> "João da Silva" (só rebaixa palavra toda em maiúsculas; preserva "McDonald")
+const fmtNome = s => (s||'').normalize('NFC').trim().split(/\s+/).map((w,i)=>
+  i && /^(da|de|do|das|dos|e|a|as)$/i.test(w) ? w.toLowerCase()
+  : (w===w.toUpperCase() ? w.toLowerCase() : w).replace(/(^|[-'’(])\p{L}/gu, m=>m.toUpperCase())).join(' ');
+const fmtClientes = l => (l||[]).map(c=>({...c, nome:fmtNome(c.nome)}));
 function initials(nome){ return (nome||'?').trim().split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase(); }
 
 // nome do cliente por id
@@ -1021,7 +1026,7 @@ function novoCliente(){ openSheet('Novo cliente', clienteForm()); }
 function editarCliente(id){ openSheet('Editar cliente', clienteForm(clienteById(id))); }
 
 function salvarCliente(id){
-  const nome = document.getElementById('cNome').value.trim();
+  const nome = fmtNome(document.getElementById('cNome').value);
   const tel  = document.getElementById('cTel').value.trim();
   if(!nome){ toast('Informe o nome'); return; }
   if(!tel){ toast('Informe o WhatsApp'); return; }
@@ -1047,7 +1052,7 @@ function excluirCliente(id){
 /* ============================ VENDA: form ============================ */
 function vendaForm(v){
   v = v || {};
-  const opClientes = db.clientes.map(c=>`<option value="${c.id}" ${v.clienteId===c.id?'selected':''}>${esc(c.nome)}</option>`).join('');
+  const opClientes = db.clientes.slice().sort((a,b)=>a.nome.localeCompare(b.nome)).map(c=>`<option value="${c.id}" ${v.clienteId===c.id?'selected':''}>${esc(c.nome)}</option>`).join('');
   const modelos = ['15 Pro Max','15 Pro','15 Plus','15','14 Pro Max','14 Pro','14 Plus','14','13 Pro Max','13 Pro','13','13 mini','12','SE','Outro'];
   // sugestões = lista padrão + modelos já usados em vendas; o campo aceita digitar um modelo novo
   const sugModelos = [...new Set([...modelos.filter(m=>m!=='Outro'), ...db.vendas.map(x=>x.modelo).filter(Boolean)])];
@@ -1684,7 +1689,7 @@ function importar(inp){
     try{
       const d = JSON.parse(e.target.result);
       if(!confirm('Isso vai substituir seus dados atuais pelos do backup. Continuar?')) return;
-      db.config = d.config||db.config; db.clientes = d.clientes||[]; db.vendas = d.vendas||[];
+      db.config = d.config||db.config; db.clientes = fmtClientes(d.clientes); db.vendas = d.vendas||[];
       if(d.cotacoes){ db.cotacoes = d.cotacoes; await saveCotacoes(); }
       if(d.estoque){ db.estoque = d.estoque; await saveEstoque(); }
       await saveConfig(); await saveClientes(); await saveVendas();
